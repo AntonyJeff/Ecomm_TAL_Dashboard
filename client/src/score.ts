@@ -23,8 +23,10 @@ export interface ScoreMetric {
  * combined) contributes 1 point - 500 impressions = 1, 1000 = 2, 1500 = 3,
  * and so on (Math.floor(impressions / 500)).
  *
- * Marketing-only, by design: MDR and Sales outreach (Outreach.io touches) are
- * tracked as their own columns but deliberately excluded from this score.
+ * NOTE: this is the marketing/LinkedIn part only. The Score shown in the table
+ * is the consolidated one below (computeConsolidatedScores), which adds MDR, SDR
+ * and Sales outreach on top. The old reasoning that follows no longer applies:
+ * MDR and Sales outreach (Outreach.io touches) were once excluded from this score.
  * The score's job is to tell MDR/Sales WHICH accounts to prioritize based on
  * how marketing has already engaged them - it can't also be influenced by
  * MDR/Sales' own outreach, or an account would be able to score itself up
@@ -143,5 +145,60 @@ export function computeEngagementScores(
     // decimal.
     scores[id] = Math.round(sum + linkedinPaidScore(li) + linkedinOrganicScore(li));
   });
+  return scores;
+}
+
+/**
+ * Outreach-side score (MDR / SDR / Sales tabs): same idea as the marketing
+ * Score, a plain weighted sum of that group's touchpoints for the selected
+ * weeks. Opens and clicks match the marketing weight (1 point each); a reply
+ * or a call is a deliberate human response/conversation so it's worth 3
+ * (same weight as a LinkedIn paid click). "Email out" is rep effort, not
+ * prospect interest, so it scores 0 - otherwise sending more mail would
+ * raise an account's score on its own.
+ */
+export const OUTREACH_SCORE_WEIGHTS = {
+  EmailOut: 0,
+  EmailOpened: 1,
+  EmailClicked: 1,
+  EmailReplied: 3,
+  Calls: 3,
+} as const;
+
+export type OutreachPrefix = "mdr" | "sdr" | "sales";
+
+export function computeOutreachScores(
+  accountIds: string[],
+  ranks: Record<string, RankEntry>,
+  prefix: OutreachPrefix
+): Record<string, number> {
+  const scores: Record<string, number> = {};
+  accountIds.forEach((id) => {
+    const r = ranks[id] as unknown as Record<string, number> | undefined;
+    let sum = 0;
+    for (const [suffix, weight] of Object.entries(OUTREACH_SCORE_WEIGHTS)) {
+      sum += (r?.[`${prefix}${suffix}`] ?? 0) * weight;
+    }
+    scores[id] = sum;
+  });
+  return scores;
+}
+
+/**
+ * Consolidated Score shown on every tab: marketing + LinkedIn score plus the
+ * MDR, SDR and Sales outreach scores, so the same accounts rank at the top
+ * whichever tab leadership is looking at.
+ */
+export function computeConsolidatedScores(
+  accountIds: string[],
+  ranks: Record<string, RankEntry>,
+  liMetrics: Record<string, LinkedinMetrics> | undefined
+): Record<string, number> {
+  const marketing = computeEngagementScores(accountIds, ranks, liMetrics);
+  const mdr = computeOutreachScores(accountIds, ranks, "mdr");
+  const sdr = computeOutreachScores(accountIds, ranks, "sdr");
+  const sales = computeOutreachScores(accountIds, ranks, "sales");
+  const scores: Record<string, number> = {};
+  for (const id of accountIds) scores[id] = marketing[id] + mdr[id] + sdr[id] + sales[id];
   return scores;
 }

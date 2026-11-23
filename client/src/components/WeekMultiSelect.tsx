@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { MonthWeek } from "../weeks";
+import { currentWeekNumber, type MonthWeek } from "../weeks";
 
 /**
  * Week picker with checkboxes instead of a single-select, so you can combine
@@ -44,8 +44,16 @@ export function WeekMultiSelect({
     onChange(next);
   }
 
-  function selectAll() {
-    onChange(new Set(allWeekNums));
+  // Clicking "All weeks" while everything is already selected unselects the
+  // weeks again. The table needs a period to query, so that falls back to the
+  // current week (or the month's first week when viewing a past month) -
+  // there is no "no weeks" view to show.
+  function toggleAll() {
+    if (isAllSelected) {
+      onChange(new Set([currentWeekNumber(weeks, new Date().toISOString().slice(0, 10))]));
+    } else {
+      onChange(new Set(allWeekNums));
+    }
   }
 
   const triggerLabel = isAllSelected
@@ -65,7 +73,7 @@ export function WeekMultiSelect({
           <button
             type="button"
             className={`modern-select-option${isAllSelected ? " selected" : ""}`}
-            onClick={selectAll}
+            onClick={toggleAll}
           >
             <input type="checkbox" className="col-filter-checkbox" checked={isAllSelected} readOnly />
             <span className="modern-select-option-text">

@@ -16,19 +16,16 @@ const TOUCHPOINT_ICON: Record<TouchpointKey, string> = {
   mdrEmailClicked: "🖱️",
   mdrEmailReplied: "↩️",
   mdrCalls: "📞",
-  mdrWaCalls: "📱",
   sdrEmailOut: "📤",
   sdrEmailOpened: "📬",
   sdrEmailClicked: "🖱️",
   sdrEmailReplied: "↩️",
   sdrCalls: "📞",
-  sdrWaCalls: "📱",
   salesEmailOut: "📤",
   salesEmailOpened: "📬",
   salesEmailClicked: "🖱️",
   salesEmailReplied: "↩️",
   salesCalls: "📞",
-  salesWaCalls: "📱",
 };
 
 export function TouchpointEventsModal({
@@ -76,7 +73,6 @@ export function TouchpointEventsModal({
   const source = TOUCHPOINT_SOURCE[touchpoint];
   const isOutreachSourced = source === "mdr" || source === "sdr" || source === "sales";
   const isCallTouchpoint = touchpoint === "mdrCalls" || touchpoint === "sdrCalls" || touchpoint === "salesCalls";
-  const isWaCallTouchpoint = touchpoint === "mdrWaCalls" || touchpoint === "sdrWaCalls" || touchpoint === "salesWaCalls";
 
   return (
     <Modal
@@ -92,8 +88,6 @@ export function TouchpointEventsModal({
         <p className="modal-summary">
           {isCallTouchpoint
             ? "Counts both Outreach.io's dialer (synced only once a call actually connects) and manually-logged Zoom Phone calls - neither carries a recording or transcript, just the fact that the call happened."
-            : isWaCallTouchpoint
-            ? "Manually logged by the rep when they called the prospect from their own personal WhatsApp number - no recording, just a record that the call happened."
             : "Cards with a 📄 have the full email content - click to read it. \"Opened\"/\"Clicked\" are tracking pings fired after the fact, so they don't carry a copy of the body."}
         </p>
       )}

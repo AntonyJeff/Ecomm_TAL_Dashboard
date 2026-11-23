@@ -48,22 +48,18 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <p>
           <strong>Calls</strong> count both ways a call gets recorded: Outreach.io's own dialer
           (synced only once a call actually connects) and a rep manually logging a Zoom Phone call
-          in Salesforce (no disposition data, so every logged one counts). A separate{" "}
-          <strong>WhatsApp calls</strong> column tracks the same idea for calls a rep makes from
-          their own personal WhatsApp number instead of a phone line - manually logged the same way.
-          A bare "Call" entry with no number or app name is just a duplicate confirmation of one of
-          those two, not a separate call, so it's intentionally not counted.
+          in Salesforce (no disposition data, so every logged one counts). A bare "Call" entry with no number
+          or app name is just a duplicate confirmation of one of those two, not a separate call, so
+          it's intentionally not counted. WhatsApp calls are not tracked for MDR, SDR or Sales.
         </p>
 
         <h4>The Score column</h4>
         <p>
-          A single 0-100 priority number so the table can be sorted into one ranked list instead of
-          scanning a dozen columns by eye. It is <strong>marketing-only, by design</strong> - MDR,
-          SDR, and Sales activity are real columns but intentionally excluded from the score. The
-          score's job is to tell MDR/SDR/Sales which accounts marketing has already warmed up; if
-          their own outreach could also raise the score, an account could score itself up just by
-          getting called or emailed, which defeats the point of using it to decide who to reach out
-          to.
+          One consolidated priority number per account, the same on every tab, so the same
+          accounts lead the list whether you're looking at Marketing, LinkedIn, MDR, SDR or Sales.
+          It adds up marketing and LinkedIn activity plus the MDR, SDR and Sales outreach: email
+          opened and clicked are 1 point each, an email reply or a call is 3 points each, and
+          email out is 0 (it's rep effort, not prospect interest).
         </p>
         <p>
           It's a <strong>plain sum</strong>, not an average or a 0-100 index: add up every one of

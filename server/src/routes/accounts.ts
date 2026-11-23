@@ -132,7 +132,6 @@ interface SubjectPattern {
  */
 const OUTREACH_CALL_ANSWERED: SubjectPattern = { subjectPrefix: "[Outreach] Call Answered [Outbound]", taskSubtype: "Call" };
 const MANUAL_OUTBOUND_CALL: SubjectPattern = { subjectPrefix: "Outbound to", taskSubtype: "Call" };
-const MANUAL_WHATSAPP_CALL: SubjectPattern = { subjectPrefix: "whatsapp", taskSubtype: "Call" };
 
 export const TOUCHPOINTS = {
   emailOpens: { patterns: [{ subjectPrefix: "Email_open" }], label: "Email opens", source: "marketing" as const },
@@ -146,21 +145,18 @@ export const TOUCHPOINTS = {
   mdrEmailClicked: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Clicked]" }], label: "MDR email clicked", source: "mdr" as const },
   mdrEmailReplied: { patterns: [{ subjectPrefix: "[Outreach] [Email] [In]" }], label: "MDR email replied", source: "mdr" as const },
   mdrCalls: { patterns: [OUTREACH_CALL_ANSWERED, MANUAL_OUTBOUND_CALL], label: "MDR calls", source: "mdr" as const },
-  mdrWaCalls: { patterns: [MANUAL_WHATSAPP_CALL], label: "MDR WhatsApp calls", source: "mdr" as const },
 
   sdrEmailOut: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Out]" }], label: "SDR email out", source: "sdr" as const },
   sdrEmailOpened: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Opened]" }], label: "SDR email opened", source: "sdr" as const },
   sdrEmailClicked: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Clicked]" }], label: "SDR email clicked", source: "sdr" as const },
   sdrEmailReplied: { patterns: [{ subjectPrefix: "[Outreach] [Email] [In]" }], label: "SDR email replied", source: "sdr" as const },
   sdrCalls: { patterns: [OUTREACH_CALL_ANSWERED, MANUAL_OUTBOUND_CALL], label: "SDR calls", source: "sdr" as const },
-  sdrWaCalls: { patterns: [MANUAL_WHATSAPP_CALL], label: "SDR WhatsApp calls", source: "sdr" as const },
 
   salesEmailOut: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Out]" }], label: "Sales email out", source: "sales" as const },
   salesEmailOpened: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Opened]" }], label: "Sales email opened", source: "sales" as const },
   salesEmailClicked: { patterns: [{ subjectPrefix: "[Outreach] [Email] [Clicked]" }], label: "Sales email clicked", source: "sales" as const },
   salesEmailReplied: { patterns: [{ subjectPrefix: "[Outreach] [Email] [In]" }], label: "Sales email replied", source: "sales" as const },
   salesCalls: { patterns: [OUTREACH_CALL_ANSWERED, MANUAL_OUTBOUND_CALL], label: "Sales calls", source: "sales" as const },
-  salesWaCalls: { patterns: [MANUAL_WHATSAPP_CALL], label: "Sales WhatsApp calls", source: "sales" as const },
 } as const;
 
 export type TouchpointKey = keyof typeof TOUCHPOINTS;

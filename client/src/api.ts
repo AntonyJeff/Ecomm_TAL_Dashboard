@@ -65,21 +65,18 @@ export const TOUCHPOINTS = {
   mdrEmailClicked: "MDR email clicked",
   mdrEmailReplied: "MDR email replied",
   mdrCalls: "MDR calls",
-  mdrWaCalls: "MDR WhatsApp calls",
 
   sdrEmailOut: "SDR email out",
   sdrEmailOpened: "SDR email opened",
   sdrEmailClicked: "SDR email clicked",
   sdrEmailReplied: "SDR email replied",
   sdrCalls: "SDR calls",
-  sdrWaCalls: "SDR WhatsApp calls",
 
   salesEmailOut: "Sales email out",
   salesEmailOpened: "Sales email opened",
   salesEmailClicked: "Sales email clicked",
   salesEmailReplied: "Sales email replied",
   salesCalls: "Sales calls",
-  salesWaCalls: "Sales WhatsApp calls",
 } as const;
 
 export type TouchpointKey = keyof typeof TOUCHPOINTS;
@@ -99,21 +96,18 @@ export const TOUCHPOINT_SOURCE: Record<TouchpointKey, TouchpointSource> = {
   mdrEmailClicked: "mdr",
   mdrEmailReplied: "mdr",
   mdrCalls: "mdr",
-  mdrWaCalls: "mdr",
 
   sdrEmailOut: "sdr",
   sdrEmailOpened: "sdr",
   sdrEmailClicked: "sdr",
   sdrEmailReplied: "sdr",
   sdrCalls: "sdr",
-  sdrWaCalls: "sdr",
 
   salesEmailOut: "sales",
   salesEmailOpened: "sales",
   salesEmailClicked: "sales",
   salesEmailReplied: "sales",
   salesCalls: "sales",
-  salesWaCalls: "sales",
 };
 
 export type RankEntry = Record<TouchpointKey, number> & {
