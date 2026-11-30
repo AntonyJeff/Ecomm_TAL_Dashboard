@@ -114,6 +114,8 @@ export type RankEntry = Record<TouchpointKey, number> & {
   websiteSessions: number;
   highIntentSessions: number;
   mediumIntentSessions: number;
+  formFills: number;
+  formSubmits: number;
 };
 
 /**
@@ -143,6 +145,8 @@ const RANK_KEYS: (keyof RankEntry)[] = [
   "websiteSessions",
   "highIntentSessions",
   "mediumIntentSessions",
+  "formFills",
+  "formSubmits",
 ];
 
 /** A zero-filled entry - what an account with no activity in the period has. */
@@ -231,6 +235,20 @@ export function fetchWebsiteSessionEvents(accountId: string, range: DateRange) {
     mediumIntentCount: number;
     events: WebsiteSessionEvent[];
   }>(`/api/accounts/${accountId}/website-sessions?${rangeParams(range)}`);
+}
+
+export interface FormEvent {
+  date: string;
+  receivedAt: string;
+  email: string;
+  pageUrl: string;
+  pageTitle: string;
+}
+
+export function fetchFormEvents(accountId: string, kind: "fills" | "submits", range: DateRange) {
+  return getJson<{ kind: "fills" | "submits"; count: number; events: FormEvent[] }>(
+    `/api/accounts/${accountId}/form-events?kind=${kind}&${rangeParams(range)}`
+  );
 }
 
 export interface LinkedinMetrics {

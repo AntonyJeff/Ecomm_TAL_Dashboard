@@ -1,8 +1,11 @@
 import { Router } from "express";
 import {
-  getAccountsFromSheet,
+  getAccountsFromSheet as getAllAccountsFromSheet,
+  type SheetAccount,
   getDomainToAccountId,
   getWebsiteSessions,
+  getFormFills,
+  getFormSubmits,
   getLinkedinSnapshotRows,
   getFactorsScoreIndex,
   linkedinVersion,
@@ -16,6 +19,41 @@ import { isHighIntentUrl, isMediumIntentUrl } from "../intentPages.js";
 export const accountsRouter = Router();
 
 const SF_ID_RE = /^[a-zA-Z0-9]{15,18}$/;
+
+/**
+ * Accounts that are already an active SQL or a paying customer aren't TAL
+ * targets any more, so they're dropped from the dashboard everywhere: those
+ * with an OPEN Opportunity (in the sales pipeline now) or a Closed Won one
+ * (already a customer). Closed Lost does NOT exclude an account - it became
+ * an SQL but never bought, so it's still worth retargeting. One flat query -
+ * grouping by AccountId can't be paged past 2,000 rows - cached for hours and
+ * refreshed in the background.
+ */
+const opportunityAccountsLoader = createCachedLoader(
+  "opportunity-accounts",
+  async () => {
+    const rows = await soqlQuery<{ AccountId: string }>("SELECT AccountId FROM Opportunity WHERE AccountId != null AND (IsClosed = false OR IsWon = true)");
+    return new Set(rows.map((r) => r.AccountId));
+  },
+  { ttlMs: 6 * 60 * 60 * 1000, maxStaleMs: 24 * 60 * 60 * 1000 }
+);
+
+/**
+ * The roster every endpoint works from: the Global sheet minus accounts with
+ * an open or Closed Won Opportunity. If Salesforce can't be reached and nothing is
+ * cached yet, the full roster is served (and the load retried on the next
+ * call) rather than taking the whole dashboard down.
+ */
+async function getAccountsFromSheet(force = false): Promise<SheetAccount[]> {
+  const [rows, withOpp] = await Promise.all([
+    getAllAccountsFromSheet(force),
+    opportunityAccountsLoader.get().catch((err) => {
+      console.error("[accounts] opportunity exclusion unavailable, showing full roster:", err);
+      return null;
+    }),
+  ]);
+  return withOpp ? rows.filter((a) => !withOpp.has(a.accountId)) : rows;
+}
 
 function esc(id: string): string {
   if (!SF_ID_RE.test(id)) {
@@ -253,10 +291,18 @@ export type RankEntry = Record<TouchpointKey, number> & {
   websiteSessions: number;
   highIntentSessions: number;
   mediumIntentSessions: number;
+  formFills: number;
+  formSubmits: number;
 };
 
 function emptyRankEntry(): RankEntry {
-  const e = { websiteSessions: 0, highIntentSessions: 0, mediumIntentSessions: 0 } as RankEntry;
+  const e = {
+    websiteSessions: 0,
+    highIntentSessions: 0,
+    mediumIntentSessions: 0,
+    formFills: 0,
+    formSubmits: 0,
+  } as RankEntry;
   for (const k of TOUCHPOINT_KEYS) e[k] = 0;
   return e;
 }
@@ -572,11 +618,15 @@ type SparseRanks = Record<string, Partial<RankEntry>>;
 async function computeRanks(start: string, end: string): Promise<{ ranks: SparseRanks; cached: boolean }> {
   const days = daysInRange(start, end);
   const lookups = days.map(getDayCounts);
-  const [dayCounts, accounts, sessions, domainToAccount] = await Promise.all([
+  // The form feeds are best-effort: a problem reading those tabs must not
+  // take the whole dashboard down, so they degrade to "no form activity".
+  const [dayCounts, accounts, sessions, domainToAccount, formFills, formSubmits] = await Promise.all([
     Promise.all(lookups.map((l) => l.counts)),
     getAccountsFromSheet(),
     getWebsiteSessions(),
     getDomainToAccountId(),
+    getFormFills().catch((err) => (console.error("[rank] form fills unavailable:", err), [])),
+    getFormSubmits().catch((err) => (console.error("[rank] form submits unavailable:", err), [])),
   ]);
 
   const tal = new Set(accounts.map((a) => a.accountId));
@@ -608,6 +658,20 @@ async function computeRanks(start: string, end: string): Promise<{ ranks: Sparse
       entry.highIntentSessions = (entry.highIntentSessions ?? 0) + 1;
     } else if (isMediumIntentUrl(s.firstPageUrl) || isMediumIntentUrl(s.latestPageUrl)) {
       entry.mediumIntentSessions = (entry.mediumIntentSessions ?? 0) + 1;
+    }
+  }
+
+  // Form fills / submits: one sheet row = one event, matched to an account by domain.
+  for (const [rows, field] of [
+    [formFills, "formFills"],
+    [formSubmits, "formSubmits"],
+  ] as const) {
+    for (const f of rows) {
+      if (f.eventDate < start || f.eventDate > end) continue;
+      const accId = domainToAccount.get(f.domain);
+      if (!accId || !tal.has(accId)) continue;
+      const entry = entryFor(accId);
+      entry[field] = (entry[field] ?? 0) + 1;
     }
   }
 
@@ -665,7 +729,10 @@ export function prewarmCaches() {
   const warm = (name: string, p: Promise<unknown>) =>
     p.catch((err) => console.error(`[prewarm] ${name} failed:`, err));
   warm("accounts", getAccountsFromSheet());
+  warm("opportunity accounts", opportunityAccountsLoader.get());
   warm("website sessions", getWebsiteSessions());
+  warm("form fills", getFormFills());
+  warm("form submits", getFormSubmits());
   warm("linkedin", getLinkedinSnapshotRows());
   warm("factors history", getFactorsScoreIndex());
   warm("live factors", liveFactorsLoader.get());
@@ -1340,6 +1407,36 @@ accountsRouter.get("/:id/website-sessions", async (req, res) => {
     const mediumIntentCount = events.filter((e) => e.mediumIntent).length;
 
     res.json({ sessionCount: matched.length, totalDurationSec, highIntentCount, mediumIntentCount, events });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/accounts/:id/form-events?kind=fills|submits&start=YYYY-MM-DD&end=YYYY-MM-DD
+// backs the "Form fills" / "Form submits" columns' popups. Pure sheet data.
+accountsRouter.get("/:id/form-events", async (req, res) => {
+  try {
+    const { start, end } = requireDateRange(req.query);
+    const kind = req.query.kind === "submits" ? "submits" : "fills";
+    const [accounts, rows] = await Promise.all([
+      getAccountsFromSheet(),
+      kind === "submits" ? getFormSubmits() : getFormFills(),
+    ]);
+    const account = accounts.find((a) => a.accountId === req.params.id);
+    if (!account) return res.status(404).json({ error: "Unknown account id" });
+
+    const domain = normalizeDomain(account.website);
+    const events = rows
+      .filter((f) => f.domain === domain && f.eventDate >= start && f.eventDate <= end)
+      .sort((a, b) => (a.receivedAt < b.receivedAt ? 1 : -1))
+      .map((f) => ({
+        date: f.eventDate,
+        receivedAt: f.receivedAt,
+        email: f.email,
+        pageUrl: f.pageUrl,
+        pageTitle: f.pageTitle,
+      }));
+    res.json({ kind, count: events.length, events });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

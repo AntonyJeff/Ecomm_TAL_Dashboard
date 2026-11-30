@@ -172,6 +172,105 @@ async function loadWebsiteSessions(): Promise<WebsiteSessionRow[]> {
   return rows;
 }
 
+/**
+ * One form interaction from Factors.ai: a row in Form_Fills (someone started
+ * filling a form) or Form_Submits (someone submitted one). Each row is one
+ * event, counted as-is.
+ */
+export interface FormEventRow {
+  domain: string; // normalized
+  eventDate: string; // YYYY-MM-DD
+  receivedAt: string;
+  email: string;
+  pageUrl: string;
+  pageTitle: string;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Same normalization every other feed gets: domain stripped of protocol/www,
+ * event date coerced to YYYY-MM-DD (falling back to the received_at date when
+ * event_date is blank/odd), and Factors' test/placeholder rows dropped - the
+ * 1970-01-01 "test" rows, rows flagged is_test, and rows with no resolved
+ * domain (they can never belong to a roster account).
+ */
+function parseFormRows(values: string[][]): FormEventRow[] {
+  if (values.length === 0) return [];
+  const headers = values[0].map(normalizeHeader);
+  const col = (name: string) => headers.findIndex((h) => h === name);
+  const idx = {
+    receivedAt: col("receivedat"),
+    eventDate: col("eventdate"),
+    domain: col("domain"),
+    email: col("useremail"),
+    pageUrl: col("pageurl"),
+    pageTitle: col("pagetitle"),
+    isTest: col("istest"),
+  };
+  const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").toString().trim() : "");
+
+  const rows: FormEventRow[] = [];
+  for (const r of values.slice(1)) {
+    if (r.length === 0) continue;
+    if (get(r, idx.isTest).toUpperCase() === "TRUE") continue;
+    const domain = normalizeDomain(get(r, idx.domain));
+    if (!domain) continue;
+    const receivedAt = get(r, idx.receivedAt);
+    let eventDate = get(r, idx.eventDate);
+    if (!ISO_DATE_RE.test(eventDate) || eventDate < "2020-01-01") eventDate = receivedAt.slice(0, 10);
+    if (!ISO_DATE_RE.test(eventDate) || eventDate < "2020-01-01") continue;
+    const email = get(r, idx.email).toLowerCase();
+    if (email === "test") continue;
+    rows.push({
+      domain,
+      eventDate,
+      receivedAt,
+      email,
+      pageUrl: get(r, idx.pageUrl),
+      pageTitle: get(r, idx.pageTitle),
+    });
+  }
+  return rows;
+}
+
+/**
+ * The submits tab was created as "Form_Events" and is being renamed
+ * "Form_Submits" - try the new name first so the rename needs no code change
+ * (or a redeploy) when it happens.
+ */
+async function readFirstTab(tabs: string[]): Promise<string[][]> {
+  let lastErr: unknown;
+  for (const tab of tabs) {
+    try {
+      return await readRange(`${tab}!A1:Z`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+const formFillsLoader = createCachedLoader(
+  "form-fills-sheet",
+  async () => parseFormRows(await readFirstTab(["Form_Fills"])),
+  { ttlMs: 2 * 60 * 1000, maxStaleMs: 10 * 60 * 1000 }
+);
+
+const formSubmitsLoader = createCachedLoader(
+  "form-submits-sheet",
+  async () => parseFormRows(await readFirstTab(["Form_Submits", "Form_Events"])),
+  { ttlMs: 2 * 60 * 1000, maxStaleMs: 10 * 60 * 1000 }
+);
+
+export function getFormFills(force = false): Promise<FormEventRow[]> {
+  return formFillsLoader.get({ force });
+}
+
+export function getFormSubmits(force = false): Promise<FormEventRow[]> {
+  return formSubmitsLoader.get({ force });
+}
+
 export interface LinkedinSnapshotRow {
   domain: string; // normalized
   snapshotDate: string; // YYYY-MM-DD, the "as of" date of the trailing-7-day window

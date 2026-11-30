@@ -22,6 +22,7 @@ import { WeekMultiSelect } from "./components/WeekMultiSelect";
 import { ContactsModal } from "./components/ContactsModal";
 import { TouchpointEventsModal } from "./components/TouchpointEventsModal";
 import { WebsiteSessionsModal } from "./components/WebsiteSessionsModal";
+import { FormEventsModal } from "./components/FormEventsModal";
 import { FactorsHistoryModal } from "./components/FactorsHistoryModal";
 import { ColumnFilter } from "./components/ColumnFilter";
 import { applyTheme } from "./theme";
@@ -72,11 +73,11 @@ const GROUP_TABS: { key: GroupTab; label: string }[] = [
 ];
 
 const LINKEDIN_COLUMNS: { key: keyof LinkedinMetrics; label: string }[] = [
-  { key: "organicImpressions", label: "LI Organic Impr. (7d)" },
-  { key: "organicEngagements", label: "LI Organic Eng. (7d)" },
-  { key: "paidImpressions", label: "LI Paid Impr. (7d)" },
-  { key: "paidEngagements", label: "LI Paid Eng. (7d)" },
-  { key: "paidClicks", label: "LI Paid Clicks (7d)" },
+  { key: "organicImpressions", label: "LI Organic Impr." },
+  { key: "organicEngagements", label: "LI Organic Eng." },
+  { key: "paidImpressions", label: "LI Paid Impr." },
+  { key: "paidEngagements", label: "LI Paid Eng." },
+  { key: "paidClicks", label: "LI Paid Clicks" },
 ];
 
 /**
@@ -90,6 +91,7 @@ const LINKEDIN_COLUMNS: { key: keyof LinkedinMetrics; label: string }[] = [
 type SortOption =
   | { key: string; label: string; group: string; kind: "touchpoint"; tKey: TouchpointKey }
   | { key: string; label: string; group: string; kind: "linkedin"; liKey: keyof LinkedinMetrics }
+  | { key: string; label: string; group: string; kind: "rank"; rKey: "formFills" | "formSubmits" }
   | { key: "highIntent" | "mediumIntent"; label: string; group: string; kind: "intent" };
 
 const SOURCE_GROUP_LABEL: Record<string, string> = {
@@ -135,6 +137,8 @@ const SORT_OPTIONS: SortOption[] = [
   ...HIGH_VALUE_LINKEDIN_COLUMNS.map(
     (c): SortOption => ({ key: `li_${c.key}`, label: c.label, group: "LinkedIn", kind: "linkedin", liKey: c.key })
   ),
+  { key: "formFills", label: "Form fills", group: "Marketing", kind: "rank", rKey: "formFills" },
+  { key: "formSubmits", label: "Form submits", group: "Marketing", kind: "rank", rKey: "formSubmits" },
   { key: "highIntent", label: "🔥 High-intent pages", group: "Intent", kind: "intent" },
   { key: "mediumIntent", label: "☀️ Medium-intent pages", group: "Intent", kind: "intent" },
 ];
@@ -148,6 +152,7 @@ function sortOptionValue(
 ): number {
   if (opt.kind === "touchpoint") return ranks[accountId]?.[opt.tKey] ?? 0;
   if (opt.kind === "linkedin") return liMetrics?.[accountId]?.[opt.liKey] ?? 0;
+  if (opt.kind === "rank") return ranks[accountId]?.[opt.rKey] ?? 0;
   return 0;
 }
 
@@ -160,12 +165,14 @@ function sortOptionValue(
 type ColumnSortKey =
   | { kind: "websiteSessions" }
   | { kind: "score" }
+  | { kind: "rank"; field: "formFills" | "formSubmits" }
   | { kind: "touchpoint"; tKey: TouchpointKey }
   | { kind: "linkedin"; liKey: keyof LinkedinMetrics };
 
 function columnSortKeyId(col: ColumnSortKey): string {
   if (col.kind === "websiteSessions") return "websiteSessions";
   if (col.kind === "score") return "score";
+  if (col.kind === "rank") return `rank_${col.field}`;
   if (col.kind === "touchpoint") return `tp_${col.tKey}`;
   return `li_${col.liKey}`;
 }
@@ -178,6 +185,7 @@ function columnSortValue(
   scores?: Record<string, number> | null
 ): number {
   if (col.kind === "score") return scores?.[accountId] ?? 0;
+  if (col.kind === "rank") return ranks[accountId]?.[col.field] ?? 0;
   if (col.kind === "websiteSessions") return ranks[accountId]?.websiteSessions ?? 0;
   if (col.kind === "touchpoint") return ranks[accountId]?.[col.tKey] ?? 0;
   return liMetrics?.[accountId]?.[col.liKey] ?? 0;
@@ -228,6 +236,7 @@ type ModalState =
   | { kind: "contacts"; accountId: string; accountName: string }
   | { kind: "touchpoint"; touchpoint: TouchpointKey; accountId: string; accountName: string }
   | { kind: "website"; accountId: string; accountName: string }
+  | { kind: "form"; formKind: "fills" | "submits"; accountId: string; accountName: string }
   | { kind: "factorsHistory"; accountId: string; accountName: string }
   | null;
 
@@ -529,6 +538,29 @@ export default function App() {
     return () => clearInterval(id);
   }, [showFullScreenLoader]);
 
+  // After the first load, changing the week/month refetches the numbers. On a
+  // fast connection that's instant, but over the network (e.g. combining
+  // several weeks on the hosted site) it can take a few seconds, and the
+  // table just showed placeholder dashes meanwhile. So an overlay with the
+  // same rotating messages covers the page while the new period loads. It
+  // only appears if the wait lasts more than a moment, so cached switches
+  // don't flash it, and never when a load failed (loadError) so it can't
+  // get stuck.
+  const periodLoading = hasLoadedOnceRef.current && (!ranksReady || !factorsReady) && !loadError;
+  const [showPeriodOverlay, setShowPeriodOverlay] = useState(false);
+  useEffect(() => {
+    if (!periodLoading) {
+      setShowPeriodOverlay(false);
+      return;
+    }
+    const delay = setTimeout(() => setShowPeriodOverlay(true), 250);
+    const cycle = setInterval(() => setLoadingMessageIndex((i) => (i + 1) % LOADING_MESSAGES.length), 1800);
+    return () => {
+      clearTimeout(delay);
+      clearInterval(cycle);
+    };
+  }, [periodLoading]);
+
   // The Engagement Score every account gets for the selected week - a plain
   // sum of marketing touchpoints (see score.ts for the full reasoning,
   // including how LinkedIn impressions are converted to points instead of
@@ -743,8 +775,14 @@ export default function App() {
     const sumKeys = (keys: TouchpointKey[]) =>
       filtered.reduce((sum, a) => sum + keys.reduce((s, k) => s + (ranks[a.accountId]?.[k] ?? 0), 0), 0);
     const marketing =
-      filtered.reduce((sum, a) => sum + (ranks[a.accountId]?.websiteSessions ?? 0), 0) +
-      sumKeys(MARKETING_TOUCHPOINT_KEYS);
+      filtered.reduce(
+        (sum, a) =>
+          sum +
+          (ranks[a.accountId]?.websiteSessions ?? 0) +
+          (ranks[a.accountId]?.formFills ?? 0) +
+          (ranks[a.accountId]?.formSubmits ?? 0),
+        0
+      ) + sumKeys(MARKETING_TOUCHPOINT_KEYS);
     let linkedin = 0;
     if (currentLiSnapshot) {
       for (const a of filtered) {
@@ -837,7 +875,7 @@ export default function App() {
     activeTab === "marketing"
       ? `Marketing Engagement · ${periodLabel}`
       : activeTab === "linkedin"
-      ? "LinkedIn · Last 7 days"
+      ? "LinkedIn"
       : activeTab === "mdr"
       ? `MDR Engagement · ${periodLabel}`
       : activeTab === "sdr"
@@ -845,7 +883,7 @@ export default function App() {
       : `Sales Engagement · ${periodLabel}`;
   const groupColCount =
     activeTab === "marketing"
-      ? 1 + MARKETING_TOUCHPOINT_KEYS.length
+      ? 3 + MARKETING_TOUCHPOINT_KEYS.length
       : activeTab === "linkedin"
       ? LINKEDIN_COLUMNS.length
       : activeTab === "mdr"
@@ -873,6 +911,12 @@ export default function App() {
 
   return (
     <div className="app">
+      {showPeriodOverlay && (
+        <div className="period-loading-overlay" role="status" aria-live="polite">
+          <div className="app-loading-spinner" />
+          <p className="app-loading-message">{LOADING_MESSAGES[loadingMessageIndex]}</p>
+        </div>
+      )}
       <header className="app-header">
         <div className="app-header-row">
           <div>
@@ -1062,7 +1106,19 @@ export default function App() {
             </button>
           ))}
         </div>
-        {weekIncludesToday && (
+        {activeTab === "linkedin" && (
+          <span
+            className="sync-lag-note"
+            title={
+              currentLiSnapshot
+                ? `Each LinkedIn export is a trailing 7-day window. Showing the window ${currentLiSnapshot.windowStart} to ${currentLiSnapshot.asOfDate} (landed ${currentLiSnapshot.receivedDate}). New numbers arrive every 4-6 days, a few days after the window ends, and aren't tied to the week selected above.`
+                : "Each LinkedIn export is a trailing 7-day window that arrives every 4-6 days, a few days after the window ends. No export is available yet for this period."
+            }
+          >
+            LinkedIn shows the last 7 days · updates every 4-6 days
+          </span>
+        )}
+        {activeTab !== "linkedin" && weekIncludesToday && (
           <span
             className="sync-lag-note"
             title="Email and WhatsApp activity syncs into Salesforce ~1 day behind. The most recent day or two in this week may still be incomplete."
@@ -1146,6 +1202,23 @@ export default function App() {
                     <span className="col-sort-arrow">{sortArrow({ kind: "websiteSessions" })}</span>
                   )}
                 </th>
+                {(
+                  [
+                    ["formFills", "Form fills"],
+                    ["formSubmits", "Form submits"],
+                  ] as const
+                ).map(([field, label]) => (
+                  <th
+                    key={field}
+                    className="group-col-marketing sortable-col"
+                    onClick={() => toggleColumnSort({ kind: "rank", field })}
+                  >
+                    {label}
+                    {sortArrow({ kind: "rank", field }) && (
+                      <span className="col-sort-arrow">{sortArrow({ kind: "rank", field })}</span>
+                    )}
+                  </th>
+                ))}
                 {MARKETING_TOUCHPOINT_KEYS.map((k) => (
                   <th
                     key={k}
@@ -1324,6 +1397,19 @@ export default function App() {
                         {fmtMetric(r?.websiteSessions)}
                       </button>
                     </td>
+                    {(["fills", "submits"] as const).map((formKind) => (
+                      <td key={formKind} className="group-col-marketing">
+                        <button
+                          className="metric-btn"
+                          disabled={!r}
+                          onClick={() =>
+                            setModal({ kind: "form", formKind, accountId: a.accountId, accountName: a.accountName })
+                          }
+                        >
+                          {fmtMetric(r?.[formKind === "fills" ? "formFills" : "formSubmits"])}
+                        </button>
+                      </td>
+                    ))}
                     {MARKETING_TOUCHPOINT_KEYS.map((k) => (
                       <td key={k} className="group-col-marketing">
                         <button
@@ -1457,6 +1543,15 @@ export default function App() {
         <WebsiteSessionsModal
           accountId={modal.accountId}
           accountName={modal.accountName}
+          range={dateRange}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "form" && (
+        <FormEventsModal
+          accountId={modal.accountId}
+          accountName={modal.accountName}
+          formKind={modal.formKind}
           range={dateRange}
           onClose={() => setModal(null)}
         />

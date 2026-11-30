@@ -33,8 +33,20 @@ export interface ScoreMetric {
  * just by getting called or emailed, which inverts the cause-and-effect this
  * score exists to drive.
  */
+/**
+ * Form activity is a far stronger buying signal than a page view or an email
+ * open: a submit is the actual conversion (demo request, event registration)
+ * and a fill is someone who got as far as typing into a form, so they score
+ * well above the 1-point opens/clicks. A submit is worth more than a call or
+ * reply (3 points) since it's the prospect raising their own hand.
+ */
+export const FORM_FILL_POINTS = 3;
+export const FORM_SUBMIT_POINTS = 10;
+
 export const SCORE_METRICS: ScoreMetric[] = [
   { key: "websiteSessions", label: "Website sessions", getValue: (id, r) => r[id]?.websiteSessions ?? 0 },
+  { key: "formFills", label: `Form fills (${FORM_FILL_POINTS} pts each)`, getValue: (id, r) => (r[id]?.formFills ?? 0) * FORM_FILL_POINTS },
+  { key: "formSubmits", label: `Form submits (${FORM_SUBMIT_POINTS} pts each)`, getValue: (id, r) => (r[id]?.formSubmits ?? 0) * FORM_SUBMIT_POINTS },
   { key: "emailOpens", label: "Email opens", getValue: (id, r) => r[id]?.emailOpens ?? 0 },
   { key: "emailClicks", label: "Email clicks", getValue: (id, r) => r[id]?.emailClicks ?? 0 },
   { key: "waRead", label: "WhatsApp read", getValue: (id, r) => r[id]?.waRead ?? 0 },
