@@ -1070,7 +1070,12 @@ async function computeFactorSpikes(
   newlyHot: SpikeAccount[];
   newlyWarm: SpikeAccount[];
 }> {
-  const [index, accounts] = await Promise.all([getFactorsScoreIndex(), getAccountsFromSheet()]);
+  // Names come from the FULL roster, and accounts the dashboard hides
+  // (existing Opportunity) or that aren't on the TAL at all are skipped - a
+  // spike for an account that can't be shown anywhere else would just appear
+  // as a nameless row.
+  const [index, accounts] = await Promise.all([getFactorsScoreIndex(), getAllAccountsFromSheet()]);
+  const visible = new Set((await getAccountsFromSheet()).map((a) => a.accountId));
   const nameById = new Map(accounts.map((a) => [a.accountId, a.accountName]));
   const rowsOn = (d: string) => index.byDate.get(d) ?? [];
 
@@ -1126,6 +1131,7 @@ async function computeFactorSpikes(
   const newlyWarm: SpikeAccount[] = [];
 
   for (const [accountId, to] of Object.entries(toByAccount)) {
+    if (!visible.has(accountId) || !nameById.get(accountId)) continue;
     const from = fromByAccount[accountId] ?? { level: "", score: null };
     const fromRank = LEVEL_RANK[from.level] ?? 0;
     const toRank = LEVEL_RANK[to.level] ?? 0;

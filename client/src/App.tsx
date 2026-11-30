@@ -1121,9 +1121,9 @@ export default function App() {
         {activeTab !== "linkedin" && weekIncludesToday && (
           <span
             className="sync-lag-note"
-            title="Email and WhatsApp activity syncs into Salesforce ~1 day behind. The most recent day or two in this week may still be incomplete."
+            title="WhatsApp activity syncs into Salesforce ~1 day behind. The most recent day or two in this week may still be incomplete."
           >
-            Email &amp; WhatsApp data lags ~1 day
+            WhatsApp data lags ~1 day
           </span>
         )}
       </div>
