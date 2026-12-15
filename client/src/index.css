@@ -1892,3 +1892,56 @@ thead .sticky-col {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Zeno loading screen. Zeno is white, so this is a fixed deep indigo in both
+   themes (the light theme's pale page would swallow him). */
+.zeno-loader {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: radial-gradient(ellipse at 50% 38%, #3a3f86 0%, #232763 48%, #141737 100%);
+  color: #e8eaff;
+}
+
+.zeno-loader--overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  min-height: 0;
+}
+
+.zeno-stage {
+  width: 260px;
+  height: 260px;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.35));
+}
+
+.zeno-img {
+  display: block;
+  width: 260px;
+  height: 260px;
+  user-select: none;
+  animation: zeno-in 0.35s ease-out;
+}
+
+@keyframes zeno-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.zeno-caption {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #c9ceff;
+}

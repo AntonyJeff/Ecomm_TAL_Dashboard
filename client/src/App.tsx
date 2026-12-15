@@ -30,22 +30,13 @@ import { ModernSelect } from "./components/ModernSelect";
 import { FactorSpikeCard } from "./components/FactorSpikeCard";
 import { HoverCell } from "./components/HoverCell";
 import { computeConsolidatedScores, percentileRanks } from "./score";
+import { ZenoLoader } from "./components/ZenoLoader";
 import { MetricMultiSelect } from "./components/MetricMultiSelect";
 import { loadPersistedState, savePersistedState } from "./persist";
 
 const PAGE_SIZE_OPTIONS = [100, 200, 500, 1000] as const;
 const DEFAULT_PAGE_SIZE = 100;
 const TOUCHPOINT_KEYS = Object.keys(TOUCHPOINTS) as TouchpointKey[];
-
-// Shown one at a time, in order, while the dashboard is still loading - see
-// the loadingMessageIndex effect below.
-const LOADING_MESSAGES = [
-  "Loading your dashboard…",
-  "Pulling in engagement data…",
-  "Crunching the numbers…",
-  "Almost there…",
-  "Just a little longer…",
-];
 
 // The four effort groups shown as distinct, clearly-labeled sections in the
 // table, left to right: Marketing (what marketing sent/ran) first, then the
@@ -533,26 +524,11 @@ export default function App() {
   if (appReady) hasLoadedOnceRef.current = true;
   const showFullScreenLoader = !hasLoadedOnceRef.current && !appReady && !loadError;
 
-  // Builds anticipation during the (sometimes several-second) initial
-  // load instead of a single static "Loading…" that makes a slow load
-  // feel stuck. Purely cosmetic - cycles on a timer, not tied to actual
-  // progress, since there's no good way to measure "percent done" across
-  // several independent fetches. Loops back to the start instead of
-  // freezing on the last message if the load runs long.
-  const [loadingMessageIndex, setLoadingMessageIndex] = useState(0);
-  useEffect(() => {
-    if (!showFullScreenLoader) return;
-    const id = setInterval(() => {
-      setLoadingMessageIndex((i) => (i + 1) % LOADING_MESSAGES.length);
-    }, 1800);
-    return () => clearInterval(id);
-  }, [showFullScreenLoader]);
-
   // After the first load, changing the week/month refetches the numbers. On a
   // fast connection that's instant, but over the network (e.g. combining
   // several weeks on the hosted site) it can take a few seconds, and the
   // table just showed placeholder dashes meanwhile. So an overlay with the
-  // same rotating messages covers the page while the new period loads. It
+  // Zeno loading screen covers the page while the new period loads. It
   // only appears if the wait lasts more than a moment, so cached switches
   // don't flash it, and never when a load failed (loadError) so it can't
   // get stuck.
@@ -564,11 +540,7 @@ export default function App() {
       return;
     }
     const delay = setTimeout(() => setShowPeriodOverlay(true), 250);
-    const cycle = setInterval(() => setLoadingMessageIndex((i) => (i + 1) % LOADING_MESSAGES.length), 1800);
-    return () => {
-      clearTimeout(delay);
-      clearInterval(cycle);
-    };
+    return () => clearTimeout(delay);
   }, [periodLoading]);
 
   // The Engagement Score every account gets for the selected week - a plain
@@ -911,21 +883,13 @@ export default function App() {
   }
 
   if (showFullScreenLoader) {
-    return (
-      <div className="app-loading-screen">
-        <div className="app-loading-spinner" />
-        <p className="app-loading-message">{LOADING_MESSAGES[loadingMessageIndex]}</p>
-      </div>
-    );
+    return <ZenoLoader />;
   }
 
   return (
     <div className="app">
       {showPeriodOverlay && (
-        <div className="period-loading-overlay" role="status" aria-live="polite">
-          <div className="app-loading-spinner" />
-          <p className="app-loading-message">{LOADING_MESSAGES[loadingMessageIndex]}</p>
-        </div>
+        <ZenoLoader overlay />
       )}
       <header className="app-header">
         <div className="app-header-row">

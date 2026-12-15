@@ -7,3 +7,6 @@ build/
 *.tsbuildinfo
 
 __pycache__/
+
+# Original full-size mascot GIFs (~470MB) - the web-optimised copies live in client/public/zeno
+client/src/Zeno/
