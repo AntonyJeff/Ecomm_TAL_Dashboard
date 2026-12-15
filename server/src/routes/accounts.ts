@@ -327,7 +327,7 @@ async function loadContactMap(): Promise<ContactMap> {
 
   const contactToAccount = new Map<string, string>();
   const countByAccount = new Map<string, number>();
-  const contactChunks = await mapWithConcurrency(chunk(accountIds, 300), 8, async (idBatch) => {
+  const contactChunks = await mapWithConcurrency(chunk(accountIds, 300), 3, async (idBatch) => {
     const inList = idBatch.map((id) => `'${esc(id)}'`).join(",");
     return soqlQuery<{ Id: string; AccountId: string }>(
       `SELECT Id, AccountId FROM Contact WHERE AccountId IN (${inList})`
@@ -371,7 +371,7 @@ async function loadLeadMap(): Promise<Map<string, string>> {
   const accountIds = accounts.map((a) => a.accountId);
 
   const leadToAccount = new Map<string, string>();
-  const leadChunks = await mapWithConcurrency(chunk(accountIds, 150), 8, async (idBatch) => {
+  const leadChunks = await mapWithConcurrency(chunk(accountIds, 150), 3, async (idBatch) => {
     const inList = idBatch.map((id) => `'${esc(id)}'`).join(",");
     return soqlQuery<{ Id: string; Company_Account_ID__c: string | null; Account__c: string | null }>(
       `SELECT Id, Company_Account_ID__c, Account__c FROM Lead WHERE Company_Account_ID__c IN (${inList}) OR Account__c IN (${inList})`
@@ -724,24 +724,41 @@ function prewarmRanks() {
 
 setInterval(prewarmRanks, 60 * 1000).unref();
 
-/** Loads everything the dashboard's first screen needs, without waiting on it. Called once at server start. */
+/**
+ * Loads everything the dashboard's first screen needs, without waiting on it.
+ * Called once at server start. Steps run ONE AT A TIME on purpose: loading
+ * every dataset at once peaked at ~510MB, which killed Render's 512MB
+ * instance mid-startup and put it in a restart loop. Sequential loading
+ * peaks far lower (each step's temporary query results are freed before the
+ * next begins) at the cost of a slightly longer warm-up.
+ */
 export function prewarmCaches() {
-  const warm = (name: string, p: Promise<unknown>) =>
-    p.catch((err) => console.error(`[prewarm] ${name} failed:`, err));
-  warm("accounts", getAccountsFromSheet());
-  warm("opportunity accounts", opportunityAccountsLoader.get());
-  warm("website sessions", getWebsiteSessions());
-  warm("form fills", getFormFills());
-  warm("form submits", getFormSubmits());
-  warm("linkedin", getLinkedinSnapshotRows());
-  warm("factors history", getFactorsScoreIndex());
-  warm("live factors", liveFactorsLoader.get());
-  // Rank days need the Contact/Lead maps and owner buckets first; loading
-  // those here means the day queries below all share the same in-flight load.
-  warm(
-    "rank inputs",
-    Promise.all([getWhoIndex(), ownerSourceLoader.get()]).then(() => prewarmRanks())
-  );
+  const steps: [string, () => Promise<unknown>][] = [
+    ["accounts", () => getAccountsFromSheet()],
+    ["opportunity accounts", () => opportunityAccountsLoader.get()],
+    ["owner sources", () => ownerSourceLoader.get()],
+    ["contact map", () => contactMapLoader.get()],
+    ["lead map", () => leadMapLoader.get()],
+    ["rank days", async () => prewarmRanks()],
+    ["website sessions", () => getWebsiteSessions()],
+    ["form fills", () => getFormFills()],
+    ["form submits", () => getFormSubmits()],
+    ["linkedin", () => getLinkedinSnapshotRows()],
+    ["factors history", () => getFactorsScoreIndex()],
+    ["live factors", () => liveFactorsLoader.get()],
+  ];
+  (async () => {
+    for (const [name, run] of steps) {
+      const rss = () => Math.round(process.memoryUsage().rss / 1048576);
+      const t0 = Date.now();
+      try {
+        await run();
+        console.log(`[prewarm] ${name} done in ${Date.now() - t0}ms, rss ${rss()}MB`);
+      } catch (err) {
+        console.error(`[prewarm] ${name} failed:`, err);
+      }
+    }
+  })();
 }
 
 // GET /api/accounts/rank?start=YYYY-MM-DD&end=YYYY-MM-DD[&sparse=1] - every

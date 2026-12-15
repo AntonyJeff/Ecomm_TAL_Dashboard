@@ -29,6 +29,40 @@ async function readRange(range: string): Promise<string[][]> {
   return (res.data.values as string[][]) || [];
 }
 
+/**
+ * Reads a big, ever-growing tab in row chunks instead of one giant response.
+ * The Factors_Score and Linkedin tabs grow every day; reading them whole made
+ * the server's memory spike (the raw response + parsed copy of every row at
+ * once), which is what killed Render's 512MB instance on startup. Here only
+ * one chunk is ever in memory at a time, and callers keep just the compact
+ * rows they build from it. `lastCol` is the last column letter to read.
+ */
+async function readTabChunked(
+  tab: string,
+  lastCol: string,
+  onHeader: (headers: string[]) => void,
+  onRows: (rows: string[][]) => void,
+  chunkRows = 20000
+): Promise<void> {
+  const headerRes = await getSheets().spreadsheets.values.get({
+    spreadsheetId: SHEET_ID,
+    range: `${tab}!A1:${lastCol}1`,
+  });
+  const header = ((headerRes.data.values as string[][]) || [])[0];
+  if (!header) return;
+  onHeader(header);
+  for (let start = 2; ; start += chunkRows) {
+    const res = await getSheets().spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: `${tab}!A${start}:${lastCol}${start + chunkRows - 1}`,
+    });
+    const rows = (res.data.values as string[][]) || [];
+    if (rows.length === 0) break;
+    onRows(rows);
+    if (rows.length < chunkRows) break;
+  }
+}
+
 export interface SheetAccount {
   accountId: string;
   accountName: string;
@@ -311,11 +345,23 @@ export function linkedinVersion(): number {
 }
 
 async function loadLinkedinSnapshotRows(): Promise<LinkedinSnapshotRow[]> {
-  const values = await readRange("Linkedin!A1:Z");
-  if (values.length === 0) return [];
-
-  const headers = values[0].map(normalizeHeader);
-  const idx = {
+  let idx = {
+    domain: -1,
+    organicImpressions: -1,
+    organicEngagements: -1,
+    paidImpressions: -1,
+    paidEngagements: -1,
+    paidClicks: -1,
+    rawPayload: -1,
+    receivedAt: -1,
+  };
+  const rows: LinkedinSnapshotRow[] = [];
+  await readTabChunked(
+    "Linkedin",
+    "Z",
+    (header) => {
+      const headers = header.map(normalizeHeader);
+      idx = {
     domain: headers.findIndex((h) => h === "sfaccountdomain"),
     organicImpressions: headers.findIndex((h) => h === "li7dorganicimpressions"),
     organicEngagements: headers.findIndex((h) => h === "li7dorganicengagements"),
@@ -324,10 +370,10 @@ async function loadLinkedinSnapshotRows(): Promise<LinkedinSnapshotRow[]> {
     paidClicks: headers.findIndex((h) => h === "li7dpaidclicks"),
     rawPayload: headers.findIndex((h) => h === "rawpayload"),
     receivedAt: headers.findIndex((h) => h === "receivedat"),
-  };
-
-  const rows: LinkedinSnapshotRow[] = [];
-  for (const r of values.slice(1)) {
+      };
+    },
+    (chunk) => {
+  for (const r of chunk) {
     if (!r.length || !r[idx.domain]) continue;
 
     let snapshotDate = "";
@@ -353,6 +399,8 @@ async function loadLinkedinSnapshotRows(): Promise<LinkedinSnapshotRow[]> {
       paidClicks: num(r[idx.paidClicks]),
     });
   }
+    }
+  );
 
   return rows;
 }
@@ -415,32 +463,44 @@ async function loadFactorsScoreIndex(): Promise<FactorsScoreIndex> {
 }
 
 async function loadFactorsScoreRows(): Promise<FactorsScoreRow[]> {
-  const values = await readRange("Factors_Score!A1:O");
-  if (values.length === 0) return [];
-
-  const headers = values[0].map(normalizeHeader);
-  const idx = {
-    runDate: headers.findIndex((h) => h === "rundate"),
-    accountId: headers.findIndex((h) => h === "accountid"),
-    engagementLevel: headers.findIndex((h) => h === "engagementlevel"),
-    engagementScore: headers.findIndex((h) => h === "factorsengagementscore"),
-    topEngagementSignals: headers.findIndex((h) => h === "topengagementsignals"),
+  let idx = { runDate: -1, accountId: -1, engagementLevel: -1, engagementScore: -1, topEngagementSignals: -1 };
+  const rows: FactorsScoreRow[] = [];
+  // The same date / account Id / level strings repeat on hundreds of
+  // thousands of rows; sharing one copy of each saves a lot of memory.
+  const pool = new Map<string, string>();
+  const intern = (v: string): string => {
+    const hit = pool.get(v);
+    if (hit !== undefined) return hit;
+    pool.set(v, v);
+    return v;
   };
-
-  const rows: FactorsScoreRow[] = values
-    .slice(1)
-    .filter((r) => r.length > 0 && r[idx.runDate] && r[idx.accountId])
-    .map((r) => {
-      const rawScore = idx.engagementScore >= 0 ? r[idx.engagementScore] : "";
-      const parsed = Number(rawScore);
-      return {
-        runDate: r[idx.runDate],
-        accountId: r[idx.accountId],
-        engagementLevel: idx.engagementLevel >= 0 ? r[idx.engagementLevel] ?? "" : "",
-        engagementScore: rawScore && Number.isFinite(parsed) ? parsed : null,
-        topEngagementSignals: idx.topEngagementSignals >= 0 ? r[idx.topEngagementSignals] ?? "" : "",
+  await readTabChunked(
+    "Factors_Score",
+    "O",
+    (header) => {
+      const headers = header.map(normalizeHeader);
+      idx = {
+        runDate: headers.findIndex((h) => h === "rundate"),
+        accountId: headers.findIndex((h) => h === "accountid"),
+        engagementLevel: headers.findIndex((h) => h === "engagementlevel"),
+        engagementScore: headers.findIndex((h) => h === "factorsengagementscore"),
+        topEngagementSignals: headers.findIndex((h) => h === "topengagementsignals"),
       };
-    });
-
+    },
+    (chunk) => {
+      for (const r of chunk) {
+        if (r.length === 0 || !r[idx.runDate] || !r[idx.accountId]) continue;
+        const rawScore = idx.engagementScore >= 0 ? r[idx.engagementScore] : "";
+        const parsed = Number(rawScore);
+        rows.push({
+          runDate: intern(r[idx.runDate]),
+          accountId: intern(r[idx.accountId]),
+          engagementLevel: intern(idx.engagementLevel >= 0 ? r[idx.engagementLevel] ?? "" : ""),
+          engagementScore: rawScore && Number.isFinite(parsed) ? parsed : null,
+          topEngagementSignals: idx.topEngagementSignals >= 0 ? intern(r[idx.topEngagementSignals] ?? "") : "",
+        });
+      }
+    }
+  );
   return rows;
 }
