@@ -430,8 +430,18 @@ export default function App() {
   const currentLiSnapshot = useMemo(() => {
     const eligible = liSnapshots.filter((s) => s.receivedDate <= dateRange.end);
     if (eligible.length === 0) return null;
-    const latest = eligible.reduce((latest, s) => (s.receivedDate > latest.receivedDate ? s : latest));
-    const ageDays = (Date.parse(dateRange.end) - Date.parse(latest.receivedDate)) / 86400000;
+    // Two exports can land on the same day - break the tie by the newer window.
+    const latest = eligible.reduce((latest, s) =>
+      s.receivedDate > latest.receivedDate || (s.receivedDate === latest.receivedDate && s.asOfDate > latest.asOfDate)
+        ? s
+        : latest
+    );
+    // Age is measured from today (IST) when the selected range runs into the
+    // future - "All weeks" of the current month ends on the 31st, and counting
+    // from that made a 2-day-old snapshot look 18 days stale and blanked the tab.
+    const todayIst = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const ageFrom = dateRange.end < todayIst ? dateRange.end : todayIst;
+    const ageDays = (Date.parse(ageFrom) - Date.parse(latest.receivedDate)) / 86400000;
     if (ageDays > LI_STALENESS_DAYS) return null;
     return latest;
   }, [liSnapshots, dateRange.end]);
