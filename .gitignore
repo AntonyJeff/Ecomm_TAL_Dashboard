@@ -5,3 +5,5 @@ build/
 .env.local
 *.log
 *.tsbuildinfo
+
+__pycache__/

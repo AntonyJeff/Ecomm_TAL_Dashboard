@@ -10,6 +10,9 @@ What this does, every time it runs:
      score bucket, last engagement date, and a few related text fields).
   3. APPENDS one row per account to the "Factors_Score" tab of the
      engagement Google Sheet, stamped with today's date and a run timestamp.
+  4. If DATABASE_URL is set, ALSO appends the same rows to the Postgres
+     `factors_score` table (Neon). This is the new home of the history; the
+     sheet write stays on during the transition so nothing can be lost.
 
 Append-only, by design: a past day's row is never edited or overwritten.
 That's what lets the dashboard show "Week 2 was Hot, Week 4 is Cold" as two
@@ -27,6 +30,7 @@ same values as server/.env:
     SF_LOGIN_URL, SF_CONSUMER_KEY, SF_CONSUMER_SECRET
     GOOGLE_CLIENT_EMAIL, GOOGLE_PRIVATE_KEY
     ENGAGEMENT_SHEET_ID (single sheet: account list + where this writes)
+    DATABASE_URL (optional: Neon/Postgres connection string)
 """
 
 import argparse
@@ -40,6 +44,9 @@ import requests
 from dotenv import load_dotenv
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import factors_db  # noqa: E402
 
 # Load the same .env the Node server uses - one source of truth for credentials.
 load_dotenv(Path(__file__).resolve().parent.parent / "server" / ".env")
@@ -318,6 +325,31 @@ def main():
             insertDataOption="INSERT_ROWS",
             body={"values": rows},
         ).execute()
+        print("Sheet write done.")
+
+        # Postgres copy (append-only, same rows). A failure here must NOT be
+        # silent: the sheet is already written, but the job exits non-zero so
+        # the failed run shows up red in GitHub Actions.
+        if os.environ.get("DATABASE_URL", "").strip():
+            try:
+                conn = factors_db.connect()
+                factors_db.ensure_schema(conn)
+                with conn.cursor() as cur:
+                    cur.execute("SELECT count(*) FROM factors_score WHERE run_date = %s", (run_date,))
+                    before = cur.fetchone()[0]
+                factors_db.insert_rows(conn, rows)
+                with conn.cursor() as cur:
+                    cur.execute("SELECT count(*) FROM factors_score WHERE run_date = %s", (run_date,))
+                    after = cur.fetchone()[0]
+                conn.close()
+                print(f"Postgres: {after - before} rows added for {run_date} ({after} total that day).")
+                if after - before != len(rows):
+                    print(f"WARNING: expected {len(rows)} new rows, Postgres added {after - before}.")
+            except Exception as exc:  # noqa: BLE001
+                print(f"ERROR writing to Postgres: {exc}", file=sys.stderr)
+                sys.exit(1)
+        else:
+            print("DATABASE_URL not set - skipped the Postgres write.")
         print("Done.")
 
     print(f"\nTotal time: {time.time() - t0:.1f}s")

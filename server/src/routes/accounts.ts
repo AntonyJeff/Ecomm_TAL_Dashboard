@@ -7,13 +7,13 @@ import {
   getFormFills,
   getFormSubmits,
   getLinkedinSnapshotRows,
-  getFactorsScoreIndex,
   linkedinVersion,
   accountsVersion,
   normalizeDomain,
 } from "../googleSheets.js";
 import { soqlQuery, getInstanceUrl, chunk, mapWithConcurrency } from "../salesforce.js";
 import { createCachedLoader } from "../cache.js";
+import { getFactorsDates, getFactorsDay, getFactorsAccountHistory, prewarmFactors } from "../factorsStore.js";
 import { isHighIntentUrl, isMediumIntentUrl } from "../intentPages.js";
 
 export const accountsRouter = Router();
@@ -744,7 +744,7 @@ export function prewarmCaches() {
     ["form fills", () => getFormFills()],
     ["form submits", () => getFormSubmits()],
     ["linkedin", () => getLinkedinSnapshotRows()],
-    ["factors history", () => getFactorsScoreIndex()],
+    ["factors history", () => prewarmFactors()],
     ["live factors", () => liveFactorsLoader.get()],
   ];
   (async () => {
@@ -1006,8 +1006,8 @@ async function resolveFactorsScores(
   const today = todayIsoIST();
   const effectiveEnd = end < today ? end : today;
 
-  const index = await getFactorsScoreIndex();
-  const latestSheetDate = latestDateOnOrBefore(index.dates, effectiveEnd);
+  const factorDates = await getFactorsDates();
+  const latestSheetDate = latestDateOnOrBefore(factorDates, effectiveEnd);
 
   if (effectiveEnd === today && latestSheetDate !== today) {
     // Today hasn't been captured into history yet - go live.
@@ -1022,7 +1022,7 @@ async function resolveFactorsScores(
   }
 
   const byAccount: Record<string, FactorsSnapshot> = {};
-  for (const r of index.byDate.get(latestSheetDate) ?? []) {
+  for (const r of await getFactorsDay(latestSheetDate)) {
     byAccount[r.accountId] = { level: r.engagementLevel, score: r.engagementScore };
   }
   return { asOfDate: latestSheetDate, isLive: false, byAccount };
@@ -1091,15 +1091,13 @@ async function computeFactorSpikes(
   // (existing Opportunity) or that aren't on the TAL at all are skipped - a
   // spike for an account that can't be shown anywhere else would just appear
   // as a nameless row.
-  const [index, accounts] = await Promise.all([getFactorsScoreIndex(), getAllAccountsFromSheet()]);
+  const [sheetDates, accounts] = await Promise.all([getFactorsDates(), getAllAccountsFromSheet()]);
   const visible = new Set((await getAccountsFromSheet()).map((a) => a.accountId));
   const nameById = new Map(accounts.map((a) => [a.accountId, a.accountName]));
-  const rowsOn = (d: string) => index.byDate.get(d) ?? [];
 
   const today = todayIsoIST();
   const effectiveEnd = end < today ? end : today;
 
-  const sheetDates = index.dates;
   const inRangeDates = sheetDates.filter((d) => d >= start && d <= effectiveEnd);
   const date = inRangeDates.at(-1) ?? null; // most recent day actually synced within this week so far
 
@@ -1112,6 +1110,15 @@ async function computeFactorSpikes(
   // spike in this week is measured against, no matter which day within the
   // week an account actually crossed over on.
   const previousDate = sheetDates.filter((d) => d < start).at(-1) ?? null;
+
+  // Only the days this comparison actually needs are read (one query each).
+  const dayRows = new Map<string, Awaited<ReturnType<typeof getFactorsDay>>>();
+  await Promise.all(
+    [...new Set([...(previousDate ? [previousDate] : []), ...inRangeDates])].map(async (d) => {
+      dayRows.set(d, await getFactorsDay(d));
+    })
+  );
+  const rowsOn = (d: string) => dayRows.get(d) ?? [];
 
   const toByAccount: Record<string, { level: string; score: number | null; signals: string }> = {};
   for (const r of rowsOn(date)) {
@@ -1206,8 +1213,7 @@ accountsRouter.get("/factor-spikes", async (req, res) => {
 accountsRouter.get("/:id/factors-history", async (req, res) => {
   try {
     const { id } = req.params;
-    const index = await getFactorsScoreIndex();
-    const history = (index.byAccount.get(id) ?? [])
+    const history = (await getFactorsAccountHistory(id))
       .map((r) => ({ date: r.runDate, level: r.engagementLevel, score: r.engagementScore, isLive: false }))
       .sort((a, b) => (a.date < b.date ? -1 : 1));
 

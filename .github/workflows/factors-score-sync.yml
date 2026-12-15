@@ -28,4 +28,5 @@ jobs:
           GOOGLE_PRIVATE_KEY: ${{ secrets.GOOGLE_PRIVATE_KEY }}
           GOOGLE_SHEET_TAB: ${{ secrets.GOOGLE_SHEET_TAB }}
           ENGAGEMENT_SHEET_ID: ${{ secrets.ENGAGEMENT_SHEET_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python automation/factors_score_sync.py
