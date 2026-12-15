@@ -1945,3 +1945,18 @@ thead .sticky-col {
   letter-spacing: 0.02em;
   color: #c9ceff;
 }
+
+.zeno-caption {
+  animation: zeno-text-in 0.4s ease-out;
+}
+
+@keyframes zeno-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
