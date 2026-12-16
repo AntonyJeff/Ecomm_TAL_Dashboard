@@ -1451,6 +1451,133 @@ accountsRouter.get("/:id/website-sessions", async (req, res) => {
   }
 });
 
+// GET /api/accounts/:id/opportunities - backs the "Opportunity" tag's popup: the
+// account's OPEN opportunities with everything useful from Salesforce (stage,
+// revenue, expected close, price book, products...). Amounts are in the deal's
+// currency; amountInr is the same value at Salesforce's corporate rate.
+accountsRouter.get("/:id/opportunities", async (req, res) => {
+  try {
+    const id = esc(req.params.id);
+    const rows = await soqlQuery<any>(
+      `SELECT Id, Name, StageName, Amount, CurrencyIsoCode, convertCurrency(Amount) inr, ExpectedRevenue, Probability, CloseDate,
+              Pricebook2.Name, Owner.Name, Type, LeadSource, Next_Steps__c, Description, ForecastCategoryName, Top_Competitors__c,
+              CreatedDate, LastStageChangeDate, Days_In_Current_Stage__c, Budget_Confirmed__c, Projected_Revenue_Annual__c,
+              Projected_Opportunity_Revenue__c, Products__c, Deal_Product_Mix__c,
+              (SELECT Product2.Name, Quantity, UnitPrice, TotalPrice FROM OpportunityLineItems ORDER BY TotalPrice DESC)
+         FROM Opportunity
+        WHERE AccountId = '${id}' AND IsClosed = false
+        ORDER BY CloseDate ASC NULLS LAST
+        LIMIT 100`
+    );
+    const num = (v: any): number | null => (typeof v === "number" ? v : null);
+    const opportunities = rows.map((o) => ({
+      id: o.Id as string,
+      name: (o.Name ?? "") as string,
+      stage: (o.StageName ?? "") as string,
+      amount: num(o.Amount),
+      currency: (o.CurrencyIsoCode ?? "") as string,
+      amountInr: num(o.inr),
+      expectedRevenue: num(o.ExpectedRevenue),
+      probability: num(o.Probability),
+      closeDate: (o.CloseDate ?? null) as string | null,
+      pricebook: (o.Pricebook2?.Name ?? "") as string,
+      owner: (o.Owner?.Name ?? "") as string,
+      type: (o.Type ?? "") as string,
+      leadSource: (o.LeadSource ?? "") as string,
+      nextSteps: (o.Next_Steps__c ?? "") as string,
+      description: (o.Description ?? "") as string,
+      forecast: (o.ForecastCategoryName ?? "") as string,
+      competitors: String(o.Top_Competitors__c ?? "").split(";").map((s) => s.trim()).filter(Boolean),
+      createdDate: o.CreatedDate ? String(o.CreatedDate).slice(0, 10) : null,
+      lastStageChange: o.LastStageChangeDate ? String(o.LastStageChangeDate).slice(0, 10) : null,
+      daysInStage: num(o.Days_In_Current_Stage__c),
+      budgetConfirmed: !!o.Budget_Confirmed__c,
+      projectedAnnual: num(o.Projected_Revenue_Annual__c),
+      projectedMonthly: num(o.Projected_Opportunity_Revenue__c),
+      productMix: (o.Deal_Product_Mix__c ?? "") as string,
+      products: ((o.OpportunityLineItems?.records ?? []) as any[]).map((li) => ({
+        name: (li.Product2?.Name ?? "") as string,
+        quantity: num(li.Quantity),
+        unitPrice: num(li.UnitPrice),
+        total: num(li.TotalPrice),
+      })),
+    }));
+    const openTotalInr = opportunities.reduce((s, o) => s + (o.amountInr ?? 0), 0);
+    res.json({ opportunities, openTotalInr });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/accounts/:id/customer - backs the "Customer" tag's popup: the Account's
+// customer fields from Salesforce, plus the products bought on its Closed Won deals.
+accountsRouter.get("/:id/customer", async (req, res) => {
+  try {
+    const id = esc(req.params.id);
+    const [accRows, wonRows, wonSummary] = await Promise.all([
+      soqlQuery<any>(
+        `SELECT Name, Customer_Status__c, Customer_Status_Update_Date__c, Customer_Entity__c, Product__c, Business_Type__c, Account_Type__c,
+                Client_Type__c, Type, Industry, ABM_Industry_Vertical__c, Contract_Start_Date__c, Contract_End_Date__c, Current_ARR__c,
+                Renewal_ARR__c, CSM_Team__c, Retention_Team__c, Owner.Name, Email_Contract_Expiry__c, Personalization_Contract_Expiry__c,
+                PX_Contract_Expiry__c, Search_Contract_Expiry__c, Marketing_Automation_Contract_Expiry__c, CurrencyIsoCode
+           FROM Account WHERE Id = '${id}'`
+      ),
+      soqlQuery<any>(
+        `SELECT Product2.Name, Opportunity.CloseDate FROM OpportunityLineItem
+          WHERE Opportunity.AccountId = '${id}' AND Opportunity.IsWon = true
+          ORDER BY Opportunity.CloseDate DESC LIMIT 2000`
+      ),
+      soqlQuery<any>(`SELECT COUNT(Id) n, MAX(CloseDate) lastDate FROM Opportunity WHERE AccountId = '${id}' AND IsWon = true`),
+    ]);
+    const a = accRows[0];
+    if (!a) return res.status(404).json({ error: "Unknown account id" });
+    const byProduct = new Map<string, { name: string; deals: number; lastWon: string | null }>();
+    for (const r of wonRows) {
+      const name = String(r.Product2?.Name ?? "").trim();
+      if (!name) continue;
+      const cur = byProduct.get(name) ?? { name, deals: 0, lastWon: null };
+      cur.deals += 1;
+      const d = (r.Opportunity?.CloseDate ?? null) as string | null;
+      if (d && (!cur.lastWon || d > cur.lastWon)) cur.lastWon = d;
+      byProduct.set(name, cur);
+    }
+    const str = (v: any) => (v === null || v === undefined ? "" : String(v));
+    const num = (v: any): number | null => (typeof v === "number" ? v : null);
+    res.json({
+      name: str(a.Name),
+      status: str(a.Customer_Status__c),
+      statusUpdated: a.Customer_Status_Update_Date__c ?? null,
+      entity: str(a.Customer_Entity__c),
+      products: str(a.Product__c).split(";").map((s) => s.trim()).filter(Boolean),
+      businessType: str(a.Business_Type__c),
+      accountType: str(a.Account_Type__c),
+      clientType: str(a.Client_Type__c),
+      type: str(a.Type),
+      industry: str(a.ABM_Industry_Vertical__c) || str(a.Industry),
+      contractStart: a.Contract_Start_Date__c ?? null,
+      contractEnd: a.Contract_End_Date__c ?? null,
+      currentArr: num(a.Current_ARR__c),
+      renewalArr: num(a.Renewal_ARR__c),
+      currency: str(a.CurrencyIsoCode),
+      csm: str(a.CSM_Team__c),
+      crs: str(a.Retention_Team__c),
+      owner: str(a.Owner?.Name),
+      expiries: [
+        { product: "Email", date: a.Email_Contract_Expiry__c ?? null },
+        { product: "Personalization", date: a.Personalization_Contract_Expiry__c ?? null },
+        { product: "Product Experience", date: a.PX_Contract_Expiry__c ?? null },
+        { product: "Search", date: a.Search_Contract_Expiry__c ?? null },
+        { product: "Marketing Automation", date: a.Marketing_Automation_Contract_Expiry__c ?? null },
+      ].filter((e) => e.date),
+      wonDeals: num(wonSummary[0]?.n) ?? 0,
+      lastWonDate: (wonSummary[0]?.lastDate ?? null) as string | null,
+      wonProducts: [...byProduct.values()].sort((x, y) => y.deals - x.deals),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/accounts/:id/form-events?kind=fills|submits&start=YYYY-MM-DD&end=YYYY-MM-DD
 // backs the "Form fills" / "Form submits" columns' popups. Pure sheet data.
 accountsRouter.get("/:id/form-events", async (req, res) => {
