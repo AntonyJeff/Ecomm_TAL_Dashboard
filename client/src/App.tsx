@@ -640,6 +640,23 @@ export default function App() {
     return columnSort.direction === "asc" ? "▲" : "▼";
   }
 
+  /** "✕ Clear sort" pill shown right above the header of the column that is currently sorted. */
+  function clearSortButton(col: ColumnSortKey) {
+    if (!columnSort || columnSortKeyId(columnSort.col) !== columnSortKeyId(col)) return null;
+    return (
+      <button
+        className="col-sort-clear-btn col-sort-clear-inline"
+        title="Back to default view"
+        onClick={(e) => {
+          e.stopPropagation();
+          setColumnSort(null);
+        }}
+      >
+        ✕ Clear sort
+      </button>
+    );
+  }
+
   // Lets someone pick several "top accounts by" metrics at once (e.g. most
   // email opens AND most website sessions) instead of only one at a time.
   // Each selected metric is percentile-ranked (same technique as the main
@@ -1176,15 +1193,6 @@ export default function App() {
             </th>
             <th colSpan={groupColCount} className="group-header">
               {groupHeaderLabel}
-              {columnSort && columnSort.col.kind !== "score" && (
-                <button
-                  className="col-sort-clear-btn"
-                  title="Back to default view"
-                  onClick={() => setColumnSort(null)}
-                >
-                  ✕ Clear sort
-                </button>
-              )}
             </th>
           </tr>
           <tr>
@@ -1195,6 +1203,7 @@ export default function App() {
                   className="group-col-marketing sortable-col"
                   onClick={() => toggleColumnSort({ kind: "websiteSessions" })}
                 >
+                  {clearSortButton({ kind: "websiteSessions" })}
                   Website sessions
                   {sortArrow({ kind: "websiteSessions" }) && (
                     <span className="col-sort-arrow">{sortArrow({ kind: "websiteSessions" })}</span>
@@ -1211,6 +1220,7 @@ export default function App() {
                     className="group-col-marketing sortable-col"
                     onClick={() => toggleColumnSort({ kind: "rank", field })}
                   >
+                    {clearSortButton({ kind: "rank", field })}
                     {label}
                     {sortArrow({ kind: "rank", field }) && (
                       <span className="col-sort-arrow">{sortArrow({ kind: "rank", field })}</span>
@@ -1223,6 +1233,7 @@ export default function App() {
                     className="group-col-marketing sortable-col"
                     onClick={() => toggleColumnSort({ kind: "touchpoint", tKey: k })}
                   >
+                    {clearSortButton({ kind: "touchpoint", tKey: k })}
                     {TOUCHPOINTS[k]}
                     {sortArrow({ kind: "touchpoint", tKey: k }) && (
                       <span className="col-sort-arrow">{sortArrow({ kind: "touchpoint", tKey: k })}</span>
@@ -1243,6 +1254,7 @@ export default function App() {
                   }
                   onClick={() => toggleColumnSort({ kind: "linkedin", liKey: c.key })}
                 >
+                  {clearSortButton({ kind: "linkedin", liKey: c.key })}
                   {c.label}
                   {sortArrow({ kind: "linkedin", liKey: c.key }) && (
                     <span className="col-sort-arrow">{sortArrow({ kind: "linkedin", liKey: c.key })}</span>
@@ -1256,6 +1268,7 @@ export default function App() {
                   className="group-col-mdr sortable-col"
                   onClick={() => toggleColumnSort({ kind: "touchpoint", tKey: k })}
                 >
+                  {clearSortButton({ kind: "touchpoint", tKey: k })}
                   {TOUCHPOINTS[k]}
                   {sortArrow({ kind: "touchpoint", tKey: k }) && (
                     <span className="col-sort-arrow">{sortArrow({ kind: "touchpoint", tKey: k })}</span>
@@ -1269,6 +1282,7 @@ export default function App() {
                   className="group-col-sdr sortable-col"
                   onClick={() => toggleColumnSort({ kind: "touchpoint", tKey: k })}
                 >
+                  {clearSortButton({ kind: "touchpoint", tKey: k })}
                   {TOUCHPOINTS[k]}
                   {sortArrow({ kind: "touchpoint", tKey: k }) && (
                     <span className="col-sort-arrow">{sortArrow({ kind: "touchpoint", tKey: k })}</span>
@@ -1282,6 +1296,7 @@ export default function App() {
                   className="group-col-sales sortable-col"
                   onClick={() => toggleColumnSort({ kind: "touchpoint", tKey: k })}
                 >
+                  {clearSortButton({ kind: "touchpoint", tKey: k })}
                   {TOUCHPOINTS[k]}
                   {sortArrow({ kind: "touchpoint", tKey: k }) && (
                     <span className="col-sort-arrow">{sortArrow({ kind: "touchpoint", tKey: k })}</span>

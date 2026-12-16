@@ -1237,6 +1237,14 @@ thead .sticky-col {
   border-color: var(--accent);
 }
 
+/* Sits directly above the sorted column's header label. */
+.col-sort-clear-inline {
+  display: block;
+  margin: 0 0 4px auto;
+  width: max-content;
+  white-space: nowrap;
+}
+
 .group-col-marketing,
 .group-col-mdr,
 .group-col-sdr,
