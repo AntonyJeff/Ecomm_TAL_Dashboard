@@ -23,6 +23,8 @@ import { ContactsModal } from "./components/ContactsModal";
 import { TouchpointEventsModal } from "./components/TouchpointEventsModal";
 import { WebsiteSessionsModal } from "./components/WebsiteSessionsModal";
 import { FormEventsModal } from "./components/FormEventsModal";
+import { OpportunitiesModal } from "./components/OpportunitiesModal";
+import { CustomerModal } from "./components/CustomerModal";
 import { FactorsHistoryModal } from "./components/FactorsHistoryModal";
 import { ColumnFilter } from "./components/ColumnFilter";
 import { applyTheme } from "./theme";
@@ -33,6 +35,11 @@ import { computeConsolidatedScores, percentileRanks } from "./score";
 import { ZenoLoader } from "./components/ZenoLoader";
 import { MetricMultiSelect } from "./components/MetricMultiSelect";
 import { loadPersistedState, savePersistedState } from "./persist";
+
+/** Account status filter: which tag (if any) the account carries beside its name. */
+const ACCOUNT_STATUS_OPTIONS = ["Customer", "Opportunity", "No tag"];
+const statusOf = (a: { accountTag?: "customer" | "opportunity" }) =>
+  a.accountTag === "customer" ? "Customer" : a.accountTag === "opportunity" ? "Opportunity" : "No tag";
 
 const PAGE_SIZE_OPTIONS = [100, 200, 500, 1000] as const;
 const DEFAULT_PAGE_SIZE = 100;
@@ -128,7 +135,7 @@ const SORT_OPTIONS: SortOption[] = [
   ...HIGH_VALUE_LINKEDIN_COLUMNS.map(
     (c): SortOption => ({ key: `li_${c.key}`, label: c.label, group: "LinkedIn", kind: "linkedin", liKey: c.key })
   ),
-  { key: "formFills", label: "Form fills", group: "Marketing", kind: "rank", rKey: "formFills" },
+  { key: "formFills", label: "Form not submitted", group: "Marketing", kind: "rank", rKey: "formFills" },
   { key: "formSubmits", label: "Form submits", group: "Marketing", kind: "rank", rKey: "formSubmits" },
   { key: "highIntent", label: "🔥 High-intent pages", group: "Intent", kind: "intent" },
   { key: "mediumIntent", label: "☀️ Medium-intent pages", group: "Intent", kind: "intent" },
@@ -229,6 +236,8 @@ type ModalState =
   | { kind: "website"; accountId: string; accountName: string }
   | { kind: "form"; formKind: "fills" | "submits"; accountId: string; accountName: string }
   | { kind: "factorsHistory"; accountId: string; accountName: string }
+  | { kind: "opportunities"; accountId: string; accountName: string }
+  | { kind: "customer"; accountId: string; accountName: string }
   | null;
 
 export default function App() {
@@ -356,6 +365,10 @@ export default function App() {
   const [selectedMrr, setSelectedMrr] = useState<Set<string>>(new Set());
   const [selectedFactorLevels, setSelectedFactorLevels] = useState<Set<string>>(new Set());
   const [selectedPriorities, setSelectedPriorities] = useState<Set<string>>(new Set());
+  const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(() => {
+    const restored = (persisted.statuses ?? []).filter((s) => ACCOUNT_STATUS_OPTIONS.includes(s));
+    return new Set(restored.length > 0 ? restored : ACCOUNT_STATUS_OPTIONS);
+  });
   const [sortMetrics, setSortMetrics] = useState<Set<string>>(() => new Set(persisted.sortMetrics ?? []));
 
   // Click-to-sort on a touchpoint column header (website sessions, any
@@ -660,6 +673,7 @@ export default function App() {
       .filter((a) => selectedRegions.size === 0 || selectedRegions.has(a.marketingRegion))
       .filter((a) => selectedMrr.size === 0 || selectedMrr.has(a.potentialMrr))
       .filter((a) => selectedPriorities.size === 0 || selectedPriorities.has(a.accountPriority || "Not set"))
+      .filter((a) => selectedStatuses.size === 0 || selectedStatuses.has(statusOf(a)))
       // Skip entirely until the Factor Score fetch for this week lands -
       // otherwise every account reads as "Not scored" during the loading
       // window and the table would flash down to almost nothing.
@@ -731,7 +745,7 @@ export default function App() {
       rows.sort((a, b) => parseMrr(b.potentialMrr) - parseMrr(a.potentialMrr));
     }
     return rows;
-  }, [accounts, search, selectedRegions, selectedMrr, selectedPriorities, selectedFactorLevels, factorsReady, factorsScores, sortMetrics, ranks, ranksReady, currentLiSnapshot, combinedMetricScores, engagementScores, columnSort]);
+  }, [accounts, search, selectedRegions, selectedMrr, selectedPriorities, selectedStatuses, selectedFactorLevels, factorsReady, factorsScores, sortMetrics, ranks, ranksReady, currentLiSnapshot, combinedMetricScores, engagementScores, columnSort]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice(page * pageSize, page * pageSize + pageSize);
@@ -785,6 +799,7 @@ export default function App() {
     (selectedRegions.size > 0 && selectedRegions.size < regionOptions.length ? 1 : 0) +
     (selectedMrr.size > 0 && selectedMrr.size < mrrOptions.length ? 1 : 0) +
     (selectedPriorities.size > 0 && selectedPriorities.size < priorityOptions.length ? 1 : 0) +
+    (selectedStatuses.size > 0 && selectedStatuses.size < ACCOUNT_STATUS_OPTIONS.length ? 1 : 0) +
     (selectedFactorLevels.size > 0 && selectedFactorLevels.size < factorLevelOptions.length ? 1 : 0) +
     (sortMetrics.size > 0 ? 1 : 0);
 
@@ -798,7 +813,7 @@ export default function App() {
       return;
     }
     setPage(0);
-  }, [search, selectedRegions, selectedMrr, selectedPriorities, selectedFactorLevels, rankForRange, sortMetrics, selectedMonth, pageSize]);
+  }, [search, selectedRegions, selectedMrr, selectedPriorities, selectedStatuses, selectedFactorLevels, rankForRange, sortMetrics, selectedMonth, pageSize]);
 
   // Keyed directly on which accounts are actually visible (not on the things
   // that typically cause that to change) - sorting can reorder the visible
@@ -831,6 +846,7 @@ export default function App() {
       regions: Array.from(selectedRegions),
       mrr: Array.from(selectedMrr),
       priorities: Array.from(selectedPriorities),
+      statuses: Array.from(selectedStatuses),
       factorLevels: Array.from(selectedFactorLevels),
       sortMetrics: Array.from(sortMetrics),
       page,
@@ -844,6 +860,7 @@ export default function App() {
     selectedRegions,
     selectedMrr,
     selectedPriorities,
+    selectedStatuses,
     selectedFactorLevels,
     sortMetrics,
     page,
@@ -878,6 +895,7 @@ export default function App() {
     setSelectedRegions(new Set(regionOptions));
     setSelectedMrr(new Set(mrrOptions));
     setSelectedPriorities(new Set(priorityOptions));
+    setSelectedStatuses(new Set(ACCOUNT_STATUS_OPTIONS));
     setSelectedFactorLevels(new Set(factorLevelOptions));
     setSortMetrics(new Set());
   }
@@ -1018,6 +1036,12 @@ export default function App() {
             options={priorityOptions}
             selected={selectedPriorities}
             onChange={setSelectedPriorities}
+          />
+          <ColumnFilter
+            label="Account Status"
+            options={ACCOUNT_STATUS_OPTIONS}
+            selected={selectedStatuses}
+            onChange={setSelectedStatuses}
           />
           <MetricMultiSelect
             options={SORT_OPTIONS}
@@ -1178,7 +1202,7 @@ export default function App() {
                 </th>
                 {(
                   [
-                    ["formFills", "Form fills"],
+                    ["formFills", "Form not submitted"],
                     ["formSubmits", "Form submits"],
                   ] as const
                 ).map(([field, label]) => (
@@ -1275,18 +1299,44 @@ export default function App() {
               <tr key={a.accountId}>
                 <td className="cell-account sticky-col sticky-col-1">
                   <div className="cell-account-stack">
-                    {instanceUrl ? (
-                      <a
-                        href={`${instanceUrl}/lightning/r/Account/${a.accountId}/view`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="account-link"
-                      >
+                    <div className="cell-account-name-row">
+                      {instanceUrl ? (
+                        <a
+                          href={
+                            a.accountTag === "opportunity" && a.opportunityId
+                              ? `${instanceUrl}/lightning/r/Opportunity/${a.opportunityId}/view`
+                              : `${instanceUrl}/lightning/r/Account/${a.accountId}/view`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="account-link"
+                        >
+                          <HoverCell text={a.accountName} />
+                        </a>
+                      ) : (
                         <HoverCell text={a.accountName} />
-                      </a>
-                    ) : (
-                      <HoverCell text={a.accountName} />
-                    )}
+                      )}
+                      {a.accountTag && (
+                        <button
+                          type="button"
+                          className={`account-badge${a.accountTag === "customer" ? " account-badge--customer" : ""}`}
+                          title={
+                            a.accountTag === "customer"
+                              ? "Active customer - click for details"
+                              : "Has an open opportunity - click for details"
+                          }
+                          onClick={() =>
+                            setModal({
+                              kind: a.accountTag === "customer" ? "customer" : "opportunities",
+                              accountId: a.accountId,
+                              accountName: a.accountName,
+                            })
+                          }
+                        >
+                          {a.accountTag === "customer" ? "Customer" : "Opportunity"}
+                        </button>
+                      )}
+                    </div>
                     <span className="cell-account-domain">{a.website}</span>
                   </div>
                 </td>
@@ -1529,6 +1579,17 @@ export default function App() {
           range={dateRange}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal?.kind === "opportunities" && (
+        <OpportunitiesModal
+          accountId={modal.accountId}
+          accountName={modal.accountName}
+          instanceUrl={instanceUrl}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.kind === "customer" && (
+        <CustomerModal accountId={modal.accountId} accountName={modal.accountName} onClose={() => setModal(null)} />
       )}
       {modal?.kind === "factorsHistory" && (
         <FactorsHistoryModal

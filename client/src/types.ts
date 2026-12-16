@@ -6,6 +6,10 @@ export interface SheetAccount {
   potentialMrr: string;
   marketingRegion: string;
   accountPriority: string;
+  /** Tag beside the name: "customer" = Customer Status Active; "opportunity" = non-customer with an open opportunity. */
+  accountTag?: "customer" | "opportunity";
+  /** For "opportunity" accounts: the open opportunity closing soonest - the account name links to it. */
+  opportunityId?: string;
 }
 
 export interface AccountMetrics {

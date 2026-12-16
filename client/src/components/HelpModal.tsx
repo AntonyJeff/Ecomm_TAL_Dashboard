@@ -28,7 +28,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <h4>Four sections: Marketing, MDR, SDR, Sales</h4>
         <p>
           The table's columns are grouped left to right into four clearly colored sections, in the
-          order the real workflow happens: <strong>Marketing</strong> (website sessions, form fills, form submits, email,
+          order the real workflow happens: <strong>Marketing</strong> (website sessions, form not submitted, form submits, email,
           WhatsApp, LinkedIn - what marketing ran) comes first, then <strong>MDR</strong>, then{" "}
           <strong>SDR</strong>, then <strong>Sales</strong> (MDR/SDR/Sales all come from
           Outreach.io, your 1:1 sales engagement tool). Which of the three a touch belongs to is

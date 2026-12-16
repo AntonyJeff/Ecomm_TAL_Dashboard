@@ -861,6 +861,133 @@ body {
   gap: 2px;
 }
 
+.cell-account-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 230px;
+}
+
+/* The name gives way first (ellipsis); the badge never shrinks or gets pushed out. */
+.cell-account-name-row > .account-link,
+.cell-account-name-row > .hover-cell {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.account-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fff;
+  background: #7c5cff;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+.account-badge:hover {
+  background: #6a49f0;
+}
+
+.account-badge--customer {
+  background: #0f9f8f;
+}
+
+.account-badge--customer:hover {
+  background: #0b857a;
+}
+
+.opp-section-title {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+.opp-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--page);
+}
+
+.opp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.opp-name {
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.opp-name:hover {
+  text-decoration: underline;
+}
+
+.opp-stage {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #efeaff;
+  color: #5b3fd6;
+}
+
+.opp-stage--won {
+  background: #e3f7ea;
+  color: #1c7a3d;
+}
+
+.opp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.opp-grid dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+
+.opp-grid dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.opp-sub {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.opp-pastdue,
+.opp-pastdue .opp-sub {
+  color: #d64545;
+}
+
 .cell-account-domain {
   font-size: 12px;
   color: var(--text-2);
@@ -1959,4 +2086,55 @@ thead .sticky-col {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.opp-wide {
+  grid-column: 1 / -1;
+}
+
+.opp-wide dd {
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+
+.opp-products {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.opp-products th {
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+  padding: 4px 6px;
+}
+
+.opp-products td {
+  padding: 4px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.opp-products .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.opp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.opp-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e3f7ea;
+  color: #1c7a3d;
 }

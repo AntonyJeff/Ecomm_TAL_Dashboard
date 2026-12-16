@@ -19,7 +19,7 @@ export function FormEventsModal({
   const [events, setEvents] = useState<FormEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const label = formKind === "submits" ? "Form submits" : "Form fills";
+  const label = formKind === "submits" ? "Form submits" : "Form not submitted";
 
   useEffect(() => {
     let cancelled = false;

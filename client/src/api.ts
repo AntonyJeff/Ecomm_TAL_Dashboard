@@ -245,6 +245,74 @@ export interface FormEvent {
   pageTitle: string;
 }
 
+export interface OpportunityProduct {
+  name: string;
+  quantity: number | null;
+  unitPrice: number | null;
+  total: number | null;
+}
+
+export interface OpportunityRow {
+  id: string;
+  name: string;
+  stage: string;
+  amount: number | null;
+  currency: string;
+  amountInr: number | null;
+  expectedRevenue: number | null;
+  probability: number | null;
+  closeDate: string | null;
+  pricebook: string;
+  owner: string;
+  type: string;
+  leadSource: string;
+  nextSteps: string;
+  description: string;
+  forecast: string;
+  competitors: string[];
+  createdDate: string | null;
+  lastStageChange: string | null;
+  daysInStage: number | null;
+  budgetConfirmed: boolean;
+  projectedAnnual: number | null;
+  projectedMonthly: number | null;
+  productMix: string;
+  products: OpportunityProduct[];
+}
+
+export function fetchOpportunities(accountId: string) {
+  return getJson<{ opportunities: OpportunityRow[]; openTotalInr: number }>(`/api/accounts/${accountId}/opportunities`);
+}
+
+export interface CustomerDetails {
+  name: string;
+  status: string;
+  statusUpdated: string | null;
+  entity: string;
+  products: string[];
+  businessType: string;
+  accountType: string;
+  clientType: string;
+  type: string;
+  industry: string;
+  contractStart: string | null;
+  contractEnd: string | null;
+  currentArr: number | null;
+  renewalArr: number | null;
+  currency: string;
+  csm: string;
+  crs: string;
+  owner: string;
+  expiries: { product: string; date: string }[];
+  wonDeals: number;
+  lastWonDate: string | null;
+  wonProducts: { name: string; deals: number; lastWon: string | null }[];
+}
+
+export function fetchCustomerDetails(accountId: string) {
+  return getJson<CustomerDetails>(`/api/accounts/${accountId}/customer`);
+}
+
 export function fetchFormEvents(accountId: string, kind: "fills" | "submits", range: DateRange) {
   return getJson<{ kind: "fills" | "submits"; count: number; events: FormEvent[] }>(
     `/api/accounts/${accountId}/form-events?kind=${kind}&${rangeParams(range)}`

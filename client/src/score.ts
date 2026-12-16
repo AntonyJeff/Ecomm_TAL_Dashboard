@@ -42,10 +42,12 @@ export interface ScoreMetric {
  */
 export const FORM_FILL_POINTS = 3;
 export const FORM_SUBMIT_POINTS = 10;
+/** One person from the account at one dated event (registered or attended). */
+/** Signed up but hasn't shown up (yet) - a smaller signal than attending. */
 
 export const SCORE_METRICS: ScoreMetric[] = [
   { key: "websiteSessions", label: "Website sessions", getValue: (id, r) => r[id]?.websiteSessions ?? 0 },
-  { key: "formFills", label: `Form fills (${FORM_FILL_POINTS} pts each)`, getValue: (id, r) => (r[id]?.formFills ?? 0) * FORM_FILL_POINTS },
+  { key: "formFills", label: `Form not submitted (${FORM_FILL_POINTS} pts each)`, getValue: (id, r) => (r[id]?.formFills ?? 0) * FORM_FILL_POINTS },
   { key: "formSubmits", label: `Form submits (${FORM_SUBMIT_POINTS} pts each)`, getValue: (id, r) => (r[id]?.formSubmits ?? 0) * FORM_SUBMIT_POINTS },
   { key: "emailOpens", label: "Email opens", getValue: (id, r) => r[id]?.emailOpens ?? 0 },
   { key: "emailClicks", label: "Email clicks", getValue: (id, r) => r[id]?.emailClicks ?? 0 },

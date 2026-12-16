@@ -21,38 +21,36 @@ export const accountsRouter = Router();
 const SF_ID_RE = /^[a-zA-Z0-9]{15,18}$/;
 
 /**
- * Accounts that are already an active SQL or a paying customer aren't TAL
- * targets any more, so they're dropped from the dashboard everywhere: those
- * with an OPEN Opportunity (in the sales pipeline now) or a Closed Won one
- * (already a customer). Closed Lost does NOT exclude an account - it became
- * an SQL but never bought, so it's still worth retargeting. One flat query -
- * grouping by AccountId can't be paged past 2,000 rows - cached for hours and
- * refreshed in the background.
+ * Tag shown beside an account's name (GET /api/accounts -> accountTag):
+ *   "customer"    - Salesforce Account.Customer_Status__c = 'Active'. Already ours.
+ *   "opportunity" - not a customer (status Inactive = churned, or blank/NA =
+ *                   prospect) but has an OPEN opportunity (any stage that
+ *                   isn't Closed). Closed Lost doesn't count, and Closed Won
+ *                   accounts are already covered by the customer tag.
+ * Customer wins if both apply. For "opportunity" accounts the id of the open
+ * opportunity closing soonest is included too, so the dashboard can link the
+ * account name straight to it. Cached for hours, refreshed in the background.
  */
-const opportunityAccountsLoader = createCachedLoader(
-  "opportunity-accounts",
-  async () => {
-    const rows = await soqlQuery<{ AccountId: string }>("SELECT AccountId FROM Opportunity WHERE AccountId != null AND (IsClosed = false OR IsWon = true)");
-    return new Set(rows.map((r) => r.AccountId));
+type AccountTag = { tag: "customer" | "opportunity"; opportunityId?: string };
+
+const accountTagsLoader = createCachedLoader(
+  "account-tags",
+  async (): Promise<Map<string, AccountTag>> => {
+    const tags = new Map<string, AccountTag>();
+    const open = await soqlQuery<{ Id: string; AccountId: string }>(
+      "SELECT Id, AccountId FROM Opportunity WHERE AccountId != null AND IsClosed = false ORDER BY CloseDate ASC NULLS LAST"
+    );
+    for (const r of open) if (!tags.has(r.AccountId)) tags.set(r.AccountId, { tag: "opportunity", opportunityId: r.Id });
+    const customers = await soqlQuery<{ Id: string }>("SELECT Id FROM Account WHERE Customer_Status__c = 'Active'");
+    for (const r of customers) tags.set(r.Id, { tag: "customer" });
+    return tags;
   },
   { ttlMs: 6 * 60 * 60 * 1000, maxStaleMs: 24 * 60 * 60 * 1000 }
 );
 
-/**
- * The roster every endpoint works from: the Global sheet minus accounts with
- * an open or Closed Won Opportunity. If Salesforce can't be reached and nothing is
- * cached yet, the full roster is served (and the load retried on the next
- * call) rather than taking the whole dashboard down.
- */
+/** The roster every endpoint works from: the full Global sheet (Opportunity accounts included, just flagged). */
 async function getAccountsFromSheet(force = false): Promise<SheetAccount[]> {
-  const [rows, withOpp] = await Promise.all([
-    getAllAccountsFromSheet(force),
-    opportunityAccountsLoader.get().catch((err) => {
-      console.error("[accounts] opportunity exclusion unavailable, showing full roster:", err);
-      return null;
-    }),
-  ]);
-  return withOpp ? rows.filter((a) => !withOpp.has(a.accountId)) : rows;
+  return getAllAccountsFromSheet(force);
 }
 
 function esc(id: string): string {
@@ -241,8 +239,20 @@ function dateRangeClause(query: Record<string, any>): string {
 accountsRouter.get("/", async (req, res) => {
   try {
     const refresh = req.query.refresh === "true";
-    const [rows, instanceUrl] = await Promise.all([getAccountsFromSheet(refresh), getInstanceUrl()]);
-    res.json({ accounts: rows, total: rows.length, instanceUrl });
+    const [rows, instanceUrl, withOpp] = await Promise.all([
+      getAccountsFromSheet(refresh),
+      getInstanceUrl(),
+      // If Salesforce can't be reached the badges are just omitted - the table still loads.
+      accountTagsLoader.get().catch((err) => {
+        console.error("[accounts] customer/opportunity tags unavailable:", err);
+        return null;
+      }),
+    ]);
+    const accounts = rows.map((a) => {
+      const t = withOpp?.get(a.accountId);
+      return { ...a, accountTag: t?.tag, opportunityId: t?.opportunityId };
+    });
+    res.json({ accounts, total: accounts.length, instanceUrl });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -735,7 +745,7 @@ setInterval(prewarmRanks, 60 * 1000).unref();
 export function prewarmCaches() {
   const steps: [string, () => Promise<unknown>][] = [
     ["accounts", () => getAccountsFromSheet()],
-    ["opportunity accounts", () => opportunityAccountsLoader.get()],
+    ["account tags", () => accountTagsLoader.get()],
     ["owner sources", () => ownerSourceLoader.get()],
     ["contact map", () => contactMapLoader.get()],
     ["lead map", () => leadMapLoader.get()],
